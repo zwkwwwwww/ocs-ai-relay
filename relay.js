@@ -15,7 +15,7 @@ const ROOT = __dirname;
 const UI_FILE = path.join(ROOT, "public", "index.html");
 const REQUESTS_LOG = path.join(ROOT, "requests.jsonl");
 const HISTORY_LOG = path.join(ROOT, "history.jsonl");
-const VERSION = "1.5.0";
+const VERSION = "1.5.2";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -191,7 +191,9 @@ function createRelayServer(options) {
             const parsed = safeParse(await listing.text());
             const list = parsed && Array.isArray(parsed.data) ? parsed.data.filter((item) => item && item.id) : [];
             // 优先挑对话模型：图像/向量/语音模型也能返回 200，但说明不了聊天链路是否正常
-            const chat = list.find((item) => !/image|embed|tts|whisper|audio|video|rerank|moderation|ocr|seedance/i.test(String(item.id)));
+            const usable = list.filter((item) => !isModelBlocked(config, String(item.id)) && !/image|embed|tts|whisper|audio|video|rerank|moderation|ocr|seedance|^group\//i.test(String(item.id)));
+            const concrete = usable.find((item) => String(item.id).split("/").length >= 2);
+            const chat = concrete || usable[0] || list[0];
             const first = chat || list[0] || null;
             if (first) testModel = String(first.id);
           } catch { /* 探测失败就退回默认名字 */ }
@@ -383,7 +385,9 @@ function createRelayServer(options) {
               const listing = await fetchImpl(provider.upstream + "/v1/models", { headers, signal: AbortSignal.timeout(8000) });
               const parsed = safeParse(await listing.text());
               const list = parsed && Array.isArray(parsed.data) ? parsed.data.filter((item) => item && item.id) : [];
-              const chat = list.find((item) => !/image|embed|tts|whisper|audio|video|rerank|moderation|ocr|seedance/i.test(String(item.id)));
+              const usable = list.filter((item) => !isModelBlocked(config, String(item.id)) && !/image|embed|tts|whisper|audio|video|rerank|moderation|ocr|seedance|^group\//i.test(String(item.id)));
+              const concrete = usable.find((item) => String(item.id).split("/").length >= 2);
+              const chat = concrete || usable[0] || list[0];
               if (chat) model = String(chat.id);
             } catch { /* 探测失败就用默认模型名 */ }
           }
