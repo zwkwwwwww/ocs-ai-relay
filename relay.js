@@ -8,13 +8,14 @@ const { searchBing, createSearchCache } = require("./lib/search");
 const { appendLog, readTail, summarize } = require("./lib/logs");
 const history = require("./lib/history");
 const { computeBatches } = require("./lib/stats");
+const { effectiveModel, isModelBlocked } = require("./lib/config");
 const { callModel } = require("./lib/model");
 
 const ROOT = __dirname;
 const UI_FILE = path.join(ROOT, "public", "index.html");
 const REQUESTS_LOG = path.join(ROOT, "requests.jsonl");
 const HISTORY_LOG = path.join(ROOT, "history.jsonl");
-const VERSION = "1.4.1";
+const VERSION = "1.5.0";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -44,6 +45,20 @@ function readBody(req) {
 function buildPatch(body) {
   const patch = {};
   if (typeof body.model === "string") patch.model = body.model;
+  if (typeof body.modelMode === "string") patch.modelMode = body.modelMode;
+  if (body.modelAliases !== undefined) {
+    patch.modelAliases = {};
+    if (body.modelAliases && typeof body.modelAliases === "object") {
+      for (const key of Object.keys(body.modelAliases)) {
+        const from = String(key || "").trim();
+        const to = String(body.modelAliases[key] || "").trim();
+        if (from && to) patch.modelAliases[from] = to;
+      }
+    }
+  }
+  if (body.modelBlocklist !== undefined) {
+    patch.modelBlocklist = Array.isArray(body.modelBlocklist) ? body.modelBlocklist.map((item) => String(item || "").trim()).filter(Boolean) : [];
+  }
   if (body.maxTokens !== undefined) patch.maxTokens = body.maxTokens;
   if (body.temperature !== undefined) patch.temperature = body.temperature;
   if (body.judgementMap !== undefined) patch.judgementMap = Boolean(body.judgementMap);
@@ -307,11 +322,51 @@ function createRelayServer(options) {
         });
       }
 
+      if (pathname === "/api/models") {
+        const config = getConfig();
+        const only = String(url.searchParams.get("provider") || "").trim();
+        const names = only ? [only] : Object.keys(config.providers || {});
+        const providers = [];
+        for (const name of names) {
+          const provider = config.providers[name];
+          if (!provider || provider.enabled === false) continue;
+          const entry = { provider: name, models: [], error: "" };
+          try {
+            const headers = provider.apiKey ? { Authorization: "Bearer " + provider.apiKey } : {};
+            const response = await fetchImpl(provider.upstream + "/v1/models", { headers, signal: AbortSignal.timeout(12000) });
+            const parsed = safeParse(await response.text());
+            const list = parsed && Array.isArray(parsed.data) ? parsed.data : [];
+            entry.models = list
+              .filter((item) => item && item.id)
+              .map((item) => ({
+                id: String(item.id),
+                label: String(item.magpie_label || item.display_name || item.id),
+                blocked: isModelBlocked(config, String(item.id)),
+                reasoning: item.reasoning === true,
+                levels: Array.isArray(item.reasoning_levels) ? item.reasoning_levels : []
+              }))
+              .sort((a, b) => a.id.localeCompare(b.id));
+            if (!response.ok) entry.error = "HTTP " + response.status;
+          } catch (error) {
+            entry.error = String((error && error.message) || error);
+          }
+          providers.push(entry);
+        }
+        return sendJson(res, 200, { providers, blocklist: config.modelBlocklist || [] });
+      }
+
       if (pathname === "/api/routes/resolve") {
         const config = getConfig();
-        const model = String(url.searchParams.get("model") || "");
+        const requested = String(url.searchParams.get("model") || "");
+        const model = effectiveModel(config, requested);
         const provider = resolveProvider(config, model);
-        return sendJson(res, 200, { model, provider: provider || null, defaultProvider: config.defaultProvider });
+        return sendJson(res, 200, {
+          model,
+          requested,
+          rewritten: model !== requested,
+          provider: provider || null,
+          defaultProvider: config.defaultProvider
+        });
       }
 
       if (pathname === "/api/providers/test-all" && req.method === "POST") {

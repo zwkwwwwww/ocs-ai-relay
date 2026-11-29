@@ -149,11 +149,12 @@
   <aside class="sidebar">
     <div class="brand">
       <div class="logo">◈</div>
-      <div><strong>ocs-ai-relay</strong><small id="versionText">v1.4.1 · 本地中转</small></div>
+      <div><strong>ocs-ai-relay</strong><small id="versionText">v1.5.0 · 本地中转</small></div>
     </div>
     <nav class="nav">
       <button data-page="overview" class="active"><span class="ico">▤</span>概览</button>
       <button data-page="providers"><span class="ico">☁</span>上游服务</button>
+      <button data-page="models"><span class="ico">◉</span>模型</button>
       <button data-page="routes"><span class="ico">⇄</span>模型路由</button>
       <button data-page="history"><span class="ico">▦</span>答题记录</button>
       <button data-page="settings"><span class="ico">⚙</span>设置</button>
@@ -234,6 +235,50 @@
           <div class="field"><label>API Key（可空）</label><input id="newProviderKey" type="password" placeholder="sk-..." /></div>
           <button class="btn" id="btnAddProvider">添加</button>
         </div>
+      </div>
+    </section>
+
+    <!-- 模型 -->
+    <section class="page hidden" id="page-models">
+      <div class="card">
+        <h2>答题使用的模型 <button class="btn sm" id="btnLoadModels">刷新模型列表</button></h2>
+        <div class="row">
+          <div class="field"><label>模式</label><select id="modelMode"><option value="follow">跟随脚本（脚本传什么用什么）</option><option value="force">强制（一律换成指定模型）</option></select></div>
+          <div class="field" style="flex:2"><label>指定模型</label><input id="modelInput" type="text" list="modelOptions" placeholder="auto/deepseek-v4.1-flash" /></div>
+          <button class="btn primary" id="btnSaveModel">保存</button>
+        </div>
+        <datalist id="modelOptions"></datalist>
+        <div class="muted" id="modelHint" style="margin-top:10px">脚本里填的模型名会先经过别名与屏蔽规则，再决定实际发给上游的模型。</div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h2>模型别名 <button class="btn sm" id="btnAddAlias">添加别名</button></h2>
+        <table>
+          <thead><tr><th style="width:45%">脚本里的模型名</th><th style="width:45%">实际使用</th><th style="width:60px"></th></tr></thead>
+          <tbody id="aliasRows"></tbody>
+        </table>
+        <div class="actions" style="margin-top:14px"><button class="btn primary" id="btnSaveAliases">保存别名</button></div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h2>禁用模型 <button class="btn sm" id="btnAddBlock">添加规则</button></h2>
+        <div class="muted" style="margin-bottom:10px">命中规则的模型不会被使用，会自动换成上面的「指定模型」或可用别名。支持 * 通配，例如 <code>*1017*</code>。</div>
+        <div class="list" id="blockRows"></div>
+        <div class="actions" style="margin-top:14px"><button class="btn primary" id="btnSaveBlocks">保存禁用规则</button></div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h2>模型解析测试</h2>
+        <div class="row">
+          <div class="field" style="flex:2"><label>脚本会传的模型名</label><input id="modelProbeInput" type="text" list="modelOptions" placeholder="deepseek-flash" /></div>
+          <button class="btn" id="btnProbeModel">解析</button>
+        </div>
+        <div class="muted" id="modelProbeResult" style="margin-top:10px">尚未测试</div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h2>上游可用模型 <span class="muted" id="modelCount" style="font-size:12px;font-weight:400"></span></h2>
+        <div class="list" id="modelList"><div class="empty">点「刷新模型列表」加载</div></div>
       </div>
     </section>
 
@@ -340,12 +385,18 @@
     providers: {},
     routes: [],
     defaultProvider: "",
+    modelAliases: {},
+    modelBlocklist: [],
+    modelMode: "follow",
+    modelInput: "",
+    modelCatalog: [],
     history: { rows: [], total: 0, offset: 0, limit: 20, filters: { q: "", type: "", provider: "", since: 0 } }
   };
 
   var PAGES = {
     overview: { title: "概览", sub: "运行状态、上游健康与最近答题" },
     providers: { title: "上游服务", sub: "管理多个 OpenAI 兼容上游，可单独测试" },
+    models: { title: "模型", sub: "选择答题使用的模型，配置别名与禁用规则" },
     routes: { title: "模型路由", sub: "按模型名分流，支持通配符与失败切换" },
     history: { title: "答题记录", sub: "每答一题一条记录，可筛选、查看详情、导出 CSV" },
     settings: { title: "设置", sub: "搜索策略、重试与数据文件位置" }
@@ -409,6 +460,7 @@
     });
     $("pageTitle").textContent = PAGES[name].title;
     $("pageSub").textContent = PAGES[name].sub;
+    if (name === "models") renderModels();
     if (name === "history") loadHistory();
     if (name === "settings") renderSettings();
   }
@@ -446,7 +498,11 @@
       });
       state.defaultProvider = config.defaultProvider || Object.keys(state.providers)[0] || "";
       state.routes = (config.routes || []).map(function (route) { return { model: route.model, provider: route.provider }; });
-      $("versionText").textContent = "v" + (config.version || "1.3.0") + " · 本地中转";
+      state.modelMode = config.modelMode || "follow";
+      state.modelInput = config.model || "";
+      state.modelAliases = Object.assign({}, config.modelAliases || {});
+      state.modelBlocklist = (config.modelBlocklist || []).slice();
+      $("versionText").textContent = "v" + (config.version || "1.4.1") + " · 本地中转";
       renderProviders();
       renderRoutes();
       renderSettings();
@@ -630,6 +686,121 @@
     $("newProviderKey").value = "";
     renderProviders();
     toast("已添加，记得点保存", "ok");
+  }
+
+  // ---------- 模型 ----------
+  function renderModels() {
+    $("modelMode").value = state.modelMode;
+    $("modelInput").value = state.modelInput;
+
+    var aliasKeys = Object.keys(state.modelAliases);
+    $("aliasRows").innerHTML = aliasKeys.length ? aliasKeys.map(function (key) {
+      return '<tr><td><input type="text" data-role="alias-from" data-key="' + esc(key) + '" value="' + esc(key) + '" /></td>' +
+        '<td><input type="text" data-role="alias-to" data-key="' + esc(key) + '" value="' + esc(state.modelAliases[key]) + '" list="modelOptions" /></td>' +
+        '<td><button class="btn sm danger" data-role="alias-remove" data-key="' + esc(key) + '">×</button></td></tr>';
+    }).join("") : '<tr><td colspan="3" class="empty">暂无别名</td></tr>';
+
+    $("blockRows").innerHTML = state.modelBlocklist.length ? state.modelBlocklist.map(function (pattern, index) {
+      return '<div class="list-item"><span class="badge bad">禁用</span><span class="grow mono">' + esc(pattern) + '</span>' +
+        '<button class="btn sm danger" data-role="block-remove" data-index="' + index + '">×</button></div>';
+    }).join("") : '<div class="empty">没有禁用规则</div>';
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-role="alias-from"]'), function (input) {
+      input.addEventListener("change", function () {
+        var oldKey = input.getAttribute("data-key");
+        var nextKey = input.value.trim();
+        if (!nextKey || nextKey === oldKey) return;
+        var value = state.modelAliases[oldKey];
+        delete state.modelAliases[oldKey];
+        state.modelAliases[nextKey] = value;
+        renderModels();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-role="alias-to"]'), function (input) {
+      input.addEventListener("input", function () { state.modelAliases[input.getAttribute("data-key")] = input.value.trim(); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-role="alias-remove"]'), function (button) {
+      button.addEventListener("click", function () {
+        delete state.modelAliases[button.getAttribute("data-key")];
+        renderModels();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-role="block-remove"]'), function (button) {
+      button.addEventListener("click", function () {
+        state.modelBlocklist.splice(Number(button.getAttribute("data-index")), 1);
+        renderModels();
+      });
+    });
+  }
+
+  function renderCatalog(data) {
+    var models = [];
+    (data.providers || []).forEach(function (entry) {
+      (entry.models || []).forEach(function (model) { models.push(Object.assign({ provider: entry.provider }, model)); });
+    });
+    state.modelCatalog = models;
+    $("modelCount").textContent = models.length ? "共 " + models.length + " 个" : "";
+    $("modelOptions").innerHTML = models.map(function (model) {
+      return '<option value="' + esc(model.id) + '">' + esc(model.label) + " · " + esc(model.provider) + "</option>";
+    }).join("");
+    $("modelList").innerHTML = models.length ? models.map(function (model) {
+      return '<div class="list-item"><span class="badge ' + (model.blocked ? "bad" : "ok") + '">' + (model.blocked ? "禁用" : esc(model.provider)) + '</span>' +
+        '<div class="grow"><strong class="mono">' + esc(model.id) + '</strong>' +
+        (model.label && model.label !== model.id ? '<div class="muted" style="margin-top:2px">' + esc(model.label) + "</div>" : "") +
+        "</div>" +
+        (model.levels && model.levels.length ? '<span class="muted">' + esc(model.levels.join("/")) + "</span>" : "") +
+        '<button class="btn sm" data-role="use-model" data-model="' + esc(model.id) + '">使用</button></div>';
+    }).join("") : '<div class="empty">没有可用的模型列表</div>';
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-role="use-model"]'), function (button) {
+      button.addEventListener("click", function () {
+        $("modelInput").value = button.getAttribute("data-model");
+        $("modelMode").value = "force";
+        state.modelInput = $("modelInput").value;
+        state.modelMode = "force";
+        toast("已选 " + button.getAttribute("data-model") + "，记得点保存", "ok");
+      });
+    });
+  }
+
+  function loadCatalog() {
+    $("modelList").innerHTML = '<div class="empty">加载中…</div>';
+    return api("/api/models").then(renderCatalog).catch(function (error) {
+      $("modelList").innerHTML = '<div class="empty">加载失败：' + esc(error.message) + "</div>";
+    });
+  }
+
+  function saveModel() {
+    return postJson("/api/config", { modelMode: $("modelMode").value, model: $("modelInput").value.trim() })
+      .then(function () { toast("模型设置已保存", "ok"); return loadConfig(); })
+      .catch(function (error) { toast("保存失败：" + error.message, "bad"); });
+  }
+
+  function saveAliases() {
+    var payload = {};
+    Object.keys(state.modelAliases).forEach(function (key) {
+      var value = String(state.modelAliases[key] || "").trim();
+      if (key && value) payload[key] = value;
+    });
+    return postJson("/api/config", { modelAliases: payload })
+      .then(function () { toast("别名已保存", "ok"); return loadConfig(); })
+      .catch(function (error) { toast("保存失败：" + error.message, "bad"); });
+  }
+
+  function saveBlocks() {
+    return postJson("/api/config", { modelBlocklist: state.modelBlocklist })
+      .then(function () { toast("禁用规则已保存", "ok"); return loadConfig(); })
+      .catch(function (error) { toast("保存失败：" + error.message, "bad"); });
+  }
+
+  function probeModel() {
+    var model = $("modelProbeInput").value.trim();
+    if (!model) { toast("先输入模型名", "bad"); return; }
+    api("/api/routes/resolve?model=" + encodeURIComponent(model)).then(function (data) {
+      $("modelProbeResult").innerHTML = "脚本传 <span class=\"mono\">" + esc(data.requested) + "</span> → 实际用 <span class=\"mono\"><strong>" + esc(data.model) + "</strong></span>" +
+        (data.rewritten ? ' <span class="badge accent">已改写</span>' : "") +
+        " · 上游 <strong>" + esc(data.provider || "-") + "</strong>";
+    }).catch(function (error) { $("modelProbeResult").textContent = "解析失败：" + error.message; });
   }
 
   // ---------- 路由 ----------
@@ -829,6 +1000,24 @@
   $("btnTestAll2").addEventListener("click", testAll);
   $("btnSaveProviders").addEventListener("click", saveProviders);
   $("btnAddProvider").addEventListener("click", addProvider);
+  $("btnSaveModel").addEventListener("click", saveModel);
+  $("btnLoadModels").addEventListener("click", loadCatalog);
+  $("btnSaveAliases").addEventListener("click", saveAliases);
+  $("btnSaveBlocks").addEventListener("click", saveBlocks);
+  $("btnProbeModel").addEventListener("click", probeModel);
+  $("btnAddAlias").addEventListener("click", function () {
+    var key = window.prompt("脚本里的模型名（例如 deepseek-flash）");
+    if (!key) return;
+    state.modelAliases[String(key).trim()] = state.modelInput || "";
+    renderModels();
+  });
+  $("btnAddBlock").addEventListener("click", function () {
+    var pattern = window.prompt("要禁用的模型或通配规则（例如 *1017*）");
+    if (!pattern) return;
+    var value = String(pattern).trim();
+    if (value && state.modelBlocklist.indexOf(value) < 0) state.modelBlocklist.push(value);
+    renderModels();
+  });
   $("btnAddRoute").addEventListener("click", function () {
     state.routes.push({ model: "", provider: state.defaultProvider || Object.keys(state.providers)[0] || "" });
     renderRoutes();

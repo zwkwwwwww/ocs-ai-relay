@@ -70,3 +70,29 @@ test("bing backend is skipped when mode is off", async () => {
   assert.equal(result.meta.searched, false);
   assert.equal(urls.length, 1);
 });
+
+test("rewrites the requested model before calling upstream", async () => {
+  const seen = [];
+  const fetchImpl = async (url, options) => {
+    if (url.indexOf("/v1/responses") >= 0) return { ok: false, status: 404, text: async () => "{}" };
+    seen.push(JSON.parse(options.body).model);
+    return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { role: "assistant", content: "B" }, finish_reason: "stop" }] }) };
+  };
+  const config = normalize({
+    providers: { stub: { upstream: "http://stub.local" } },
+    defaultProvider: "stub",
+    modelAliases: { "deepseek-flash": "auto/deepseek-v4.1-flash" },
+    modelBlocklist: ["*1017*"],
+    search: { mode: "off" }
+  });
+  const result = await answerQuestion({
+    payload: { model: "deepseek-flash", messages: [{ role: "user", content: "题目：x" }] },
+    config,
+    searchCache: createSearchCache({}),
+    fetchImpl,
+    log: () => {}
+  });
+  assert.equal(result.meta.modelRequested, "deepseek-flash");
+  assert.equal(result.meta.model, "auto/deepseek-v4.1-flash");
+  assert.ok(seen.every((model) => model === "auto/deepseek-v4.1-flash"));
+});

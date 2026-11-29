@@ -8,7 +8,7 @@ const path = require("node:path");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "relay-config-"));
 process.env.OCS_RELAY_CONFIG = path.join(tmp, "config.json");
 
-const { loadConfig, saveConfig, normalize, publicConfig, maskKey, resolveProvider, matchModel } = require("../lib/config");
+const { loadConfig, saveConfig, normalize, publicConfig, maskKey, resolveProvider, matchModel, effectiveModel, isModelBlocked } = require("../lib/config");
 
 test("loads defaults when config file is missing", () => {
   const config = loadConfig(true);
@@ -104,4 +104,36 @@ test("disabled providers are never selected", () => {
   assert.equal(resolveProvider(config, "auto/x"), "primary");
   assert.equal(matchModel("auto/*", "auto/x"), true);
   assert.equal(matchModel("auto/*", "group/x"), false);
+});
+
+test("resolves model aliases, force mode and blocklist", () => {
+  const base = { providers: { p: { upstream: "http://x" } }, defaultProvider: "p" };
+
+  const alias = normalize(Object.assign({}, base, {
+    modelAliases: { "deepseek-flash": "auto/deepseek-v4.1-flash" }
+  }));
+  assert.equal(effectiveModel(alias, "deepseek-flash"), "auto/deepseek-v4.1-flash");
+  assert.equal(effectiveModel(alias, "auto/other"), "auto/other");
+
+  const forced = normalize(Object.assign({}, base, {
+    modelMode: "force",
+    model: "auto/deepseek-v4-pro"
+  }));
+  assert.equal(effectiveModel(forced, "anything"), "auto/deepseek-v4-pro");
+
+  const blocked = normalize(Object.assign({}, base, {
+    modelBlocklist: ["*1017*"],
+    model: "auto/deepseek-v4.1-flash"
+  }));
+  assert.equal(isModelBlocked(blocked, "modelscope/deepseek-ai/DeepSeek-V4.1-Flash-1017"), true);
+  assert.equal(isModelBlocked(blocked, "auto/deepseek-v4.1-flash"), false);
+  assert.equal(effectiveModel(blocked, "auto/deepseek-v4.1-flash-1017"), "auto/deepseek-v4.1-flash");
+
+  // 别名目标本身被禁用时，退回到强制模型
+  const chained = normalize(Object.assign({}, base, {
+    modelBlocklist: ["*1017*", "auto/deepseek-flash"],
+    model: "auto/deepseek-v4.1-flash",
+    modelAliases: { old: "auto/deepseek-flash" }
+  }));
+  assert.equal(effectiveModel(chained, "old"), "auto/deepseek-v4.1-flash");
 });

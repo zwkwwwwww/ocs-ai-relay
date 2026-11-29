@@ -183,6 +183,15 @@ test("routes by model, fails over between providers and maps judgement", async (
   assert.equal(batches.batches[0].count >= 1, true);
   assert.equal(typeof batches.batches[0].avgMs, "number");
 
+
+  // 模型目录：假上游返回 test-model，被 blocklist 标记
+  const models = await fetch(base + "/api/models").then((res) => res.json());
+  assert.equal(Array.isArray(models.providers), true);
+  assert.equal(models.providers.length >= 1, true);
+  const firstProvider = models.providers[0];
+  assert.equal(firstProvider.models[0].id, "test-model");
+  assert.equal(typeof firstProvider.models[0].blocked, "boolean");
+
   // 路由解析
   const resolved = await fetch(base + "/api/routes/resolve?model=" + encodeURIComponent("auto/deepseek-v4.1-flash")).then((r) => r.json());
   assert.equal(resolved.provider, "local");
