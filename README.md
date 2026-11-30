@@ -53,12 +53,14 @@ node relay.js
         { "role": "user", "content": "题目：${title}\n选项：${options}" }
       ]
     },
-    "handler": "return (res) => ['', String((res && res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content) || '').trim(), { tags: ['AI'] }];"
+    "handler": "return (res) => ['', String((res && res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content) || '').trim(), { tags: [{ text: 'AI', title: '本地中转', color: 'blue' }] }];"
   }
 ]
 ```
 
 > handler 必须返回 [问题, 答案, 附加数据] —— 答案在第 2 位，这是 OCS 题库解析器的约定。
+> `tags` 里每项必须是 `{ text, title, color }` 对象；直接写字符串 `['AI']` 会让 OCS 显示成 `答案：undefined`。
+> 题库面板里应当显示 `local-relay 共 N 个结果`。如果显示的是别的名字（例如 `apigoto-AI`），说明那条旧题库还没删，OCS 不会用到中转。
 >
 > Key 只需要填在中转的控制台里，脚本的 headers 里不必带 Authorization。
 
