@@ -41,10 +41,10 @@ test("counts blanks in completion questions", () => {
 
 test("joins multi-blank answers with the separator OCS understands", () => {
   const q = "题目：力争于____年前达峰，争取____年前中和。";
-  assert.equal(normalizeCompletion(q, "2030，2060"), "2030#2060");
-  assert.equal(normalizeCompletion(q, "2030 2060"), "2030#2060");
-  assert.equal(normalizeCompletion(q, "2030#2060"), "2030#2060");
-  assert.equal(normalizeCompletion(q, "正确答案：2030、2060"), "2030#2060");
+  assert.equal(normalizeCompletion(q, "2030，2060"), "2030 2060");
+  assert.equal(normalizeCompletion(q, "2030 2060"), "2030 2060");
+  assert.equal(normalizeCompletion(q, "2030#2060"), "2030 2060");
+  assert.equal(normalizeCompletion(q, "正确答案：2030、2060"), "2030 2060");
 });
 
 test("leaves single blank answers alone apart from noise", () => {

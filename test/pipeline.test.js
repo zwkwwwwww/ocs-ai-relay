@@ -114,8 +114,8 @@ test("retries multi-blank questions until the answer splits into the right numbe
     config, searchCache: createSearchCache({}), fetchImpl, log: () => {}
   });
   assert.equal(bodies.length, 2);
-  assert.ok(JSON.stringify(bodies[1].messages).indexOf("#") >= 0);
-  assert.equal(result.obj.choices[0].message.content, "制度#法治");
+  assert.ok(JSON.stringify(bodies[1].messages).indexOf("空格") >= 0);
+  assert.equal(result.obj.choices[0].message.content, "制度 法治");
 });
 
 test("does not retry non-retryable 4xx and fails over immediately", async () => {

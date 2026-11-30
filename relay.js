@@ -15,7 +15,7 @@ const ROOT = __dirname;
 const UI_FILE = path.join(ROOT, "public", "index.html");
 const REQUESTS_LOG = path.join(ROOT, "requests.jsonl");
 const HISTORY_LOG = path.join(ROOT, "history.jsonl");
-const VERSION = "1.5.2";
+const VERSION = "1.5.3";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",

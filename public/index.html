@@ -149,7 +149,7 @@
   <aside class="sidebar">
     <div class="brand">
       <div class="logo">◈</div>
-      <div><strong>ocs-ai-relay</strong><small id="versionText">v1.5.2 · 本地中转</small></div>
+      <div><strong>ocs-ai-relay</strong><small id="versionText">v1.5.3 · 本地中转</small></div>
     </div>
     <nav class="nav">
       <button data-page="overview" class="active"><span class="ico">▤</span>概览</button>
@@ -353,6 +353,7 @@
             <div class="field"><label>重试次数</label><input id="retryAttempts" type="number" min="1" max="5" /></div>
             <div class="field"><label>退避 ms</label><input id="retryBackoff" type="number" min="0" max="5000" step="100" /></div>
             <div class="field"><label>最大输出</label><input id="maxTokens" type="number" min="64" max="32768" step="64" /></div>
+            <div class="field"><label>多空连接符</label><input id="completionSeparator" type="text" placeholder="留空 = 空格" /></div>
           </div>
           <label class="switch" style="margin-top:16px"><input id="judgementMap" type="checkbox" />判断题：字母答案映射为「对 / 错」</label>
         </div>
@@ -946,6 +947,7 @@
     $("retryAttempts").value = config.retry.attempts;
     $("retryBackoff").value = config.retry.backoffMs;
     $("maxTokens").value = config.maxTokens;
+        $("completionSeparator").value = config.completionSeparator === " " ? "" : (config.completionSeparator || "");
     $("judgementMap").checked = !!config.judgementMap;
 
     $("sysInfo").innerHTML = [
@@ -971,6 +973,7 @@
       },
       retry: { attempts: Number($("retryAttempts").value), backoffMs: Number($("retryBackoff").value) },
       maxTokens: Number($("maxTokens").value),
+          completionSeparator: ($("completionSeparator").value === "" ? " " : $("completionSeparator").value),
       judgementMap: $("judgementMap").checked
     };
     return postJson("/api/config", payload).then(function () {
